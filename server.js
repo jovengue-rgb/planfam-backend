@@ -2,7 +2,7 @@ const http = require("http");
 const https = require("https");
 
 const PORT = process.env.PORT || 3000;
-const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || "";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 
 function corsHeaders() {
   return {
@@ -14,7 +14,6 @@ function corsHeaders() {
 }
 
 const server = http.createServer(function(req, res) {
-  // CORS preflight
   if (req.method === "OPTIONS") {
     res.writeHead(204, corsHeaders());
     res.end();
@@ -29,28 +28,35 @@ const server = http.createServer(function(req, res) {
       try { query = JSON.parse(body).query || ""; } catch(e) {}
       if (!query) {
         res.writeHead(400, corsHeaders());
-        res.end(JSON.stringify({error: "No query provided"}));
+        res.end(JSON.stringify({error: "No query", results: []}));
         return;
       }
 
+      var prompt = "Eres un experto en planes familiares con ninos en Cataluna y Espana. " +
+        "Busco planes para: " + query + ". " +
+        "Dame entre 3 y 5 planes reales, concretos y verificados. " +
+        "Si mencionan una ciudad busca planes en esa ciudad. " +
+        "Responde SOLO con un array JSON valido, sin texto adicional, sin backticks, sin markdown. " +
+        "Cada objeto tiene: title, tagline, desc, categoria, precio, zona, web (URL real o null).";
+
       var payload = JSON.stringify({
-        model: "claude-sonnet-4-20250514",
-        max_tokens: 1000,
-        system: "Eres un experto en planes familiares con ninos en Cataluna y Espana. Cuando el usuario busque algo devuelve un JSON array con planes reales y verificados. Cada plan tiene estos campos: title (nombre del lugar o actividad), tagline (frase corta y directa), desc (descripcion de 2-3 frases util para padres), categoria (uno de: Parque, Interior, Cultura, Deporte, Evento, Fiesta), precio (texto corto ej: Gratis o 5-12 euros), zona (ciudad o barrio), web (URL oficial real si existe, sino null). Responde SOLO con el array JSON valido, sin texto adicional, sin backticks, sin markdown.",
-        messages: [{
-          role: "user",
-          content: "Busco planes familiares para ninos: " + query + ". Dame entre 3 y 5 planes reales, concretos y verificados. Si mencionan una ciudad catalana o espanola busca planes en esa ciudad. Solo planes que existan de verdad."
-        }]
+        contents: [{
+          parts: [{ text: prompt }]
+        }],
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 1000
+        }
       });
 
+      var path = "/v1beta/models/gemini-1.5-flash:generateContent?key=" + GEMINI_API_KEY;
+
       var options = {
-        hostname: "api.anthropic.com",
-        path: "/v1/messages",
+        hostname: "generativelanguage.googleapis.com",
+        path: path,
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": ANTHROPIC_API_KEY,
-          "anthropic-version": "2023-06-01",
           "Content-Length": Buffer.byteLength(payload)
         }
       };
@@ -61,7 +67,7 @@ const server = http.createServer(function(req, res) {
         apiRes.on("end", function() {
           try {
             var parsed = JSON.parse(data);
-            var text = parsed.content && parsed.content[0] ? parsed.content[0].text : "[]";
+            var text = parsed.candidates[0].content.parts[0].text;
             var clean = text.replace(/```json|```/g, "").trim();
             var results = JSON.parse(clean);
             res.writeHead(200, corsHeaders());
@@ -73,9 +79,9 @@ const server = http.createServer(function(req, res) {
         });
       });
 
-      apiReq.on("error", function(e) {
+      apiReq.on("error", function() {
         res.writeHead(500, corsHeaders());
-        res.end(JSON.stringify({error: "API error", results: []}));
+        res.end(JSON.stringify({results: []}));
       });
 
       apiReq.write(payload);
@@ -84,7 +90,6 @@ const server = http.createServer(function(req, res) {
     return;
   }
 
-  // Health check
   if (req.method === "GET" && req.url === "/") {
     res.writeHead(200, corsHeaders());
     res.end(JSON.stringify({status: "ok", service: "PlanFam API"}));
