@@ -41,7 +41,7 @@ const server = http.createServer(function(req, res) {
         generationConfig: { temperature: 0.1, maxOutputTokens: 1000 }
       });
 
-      var path = "/v1beta/models/gemini-1.5-flash:generateContent?key=" + GEMINI_API_KEY;
+      var path = "/v1beta/models/gemini-2.0-flash:generateContent?key=" + GEMINI_API_KEY;
 
       var options = {
         hostname: "generativelanguage.googleapis.com",
