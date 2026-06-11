@@ -32,21 +32,13 @@ const server = http.createServer(function(req, res) {
         return;
       }
 
-      var prompt = "Eres un experto en planes familiares con ninos en Cataluna y Espana. " +
-        "Busco planes para: " + query + ". " +
-        "Dame entre 3 y 5 planes reales, concretos y verificados. " +
-        "Si mencionan una ciudad busca planes en esa ciudad. " +
-        "Responde SOLO con un array JSON valido, sin texto adicional, sin backticks, sin markdown. " +
-        "Cada objeto tiene: title, tagline, desc, categoria, precio, zona, web (URL real o null).";
+      var prompt = "Dame un array JSON con 3 planes familiares reales para: " + query + ". " +
+        "Cada objeto tiene exactamente estos campos: title, tagline, desc, categoria, precio, zona, web. " +
+        "Responde UNICAMENTE con el array JSON. Sin texto antes ni despues. Sin backticks. Ejemplo: [{\"title\":\"Ejemplo\",\"tagline\":\"frase\",\"desc\":\"descripcion\",\"categoria\":\"Parque\",\"precio\":\"Gratis\",\"zona\":\"Barcelona\",\"web\":null}]";
 
       var payload = JSON.stringify({
-        contents: [{
-          parts: [{ text: prompt }]
-        }],
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 1000
-        }
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 1000 }
       });
 
       var path = "/v1beta/models/gemini-1.5-flash:generateContent?key=" + GEMINI_API_KEY;
@@ -65,23 +57,29 @@ const server = http.createServer(function(req, res) {
         var data = "";
         apiRes.on("data", function(chunk) { data += chunk; });
         apiRes.on("end", function() {
+          console.log("Gemini raw response:", data.substring(0, 500));
           try {
             var parsed = JSON.parse(data);
             var text = parsed.candidates[0].content.parts[0].text;
-            var clean = text.replace(/```json|```/g, "").trim();
-            var results = JSON.parse(clean);
+            console.log("Gemini text:", text.substring(0, 300));
+            // Try to extract JSON array from text
+            var match = text.match(/\[[\s\S]*\]/);
+            if (!match) throw new Error("No JSON array found");
+            var results = JSON.parse(match[0]);
             res.writeHead(200, corsHeaders());
             res.end(JSON.stringify({results: results}));
           } catch(e) {
+            console.log("Parse error:", e.message);
             res.writeHead(200, corsHeaders());
-            res.end(JSON.stringify({results: []}));
+            res.end(JSON.stringify({results: [], error: e.message}));
           }
         });
       });
 
-      apiReq.on("error", function() {
+      apiReq.on("error", function(e) {
+        console.log("Request error:", e.message);
         res.writeHead(500, corsHeaders());
-        res.end(JSON.stringify({results: []}));
+        res.end(JSON.stringify({results: [], error: e.message}));
       });
 
       apiReq.write(payload);
@@ -92,7 +90,7 @@ const server = http.createServer(function(req, res) {
 
   if (req.method === "GET" && req.url === "/") {
     res.writeHead(200, corsHeaders());
-    res.end(JSON.stringify({status: "ok", service: "PlanFam API"}));
+    res.end(JSON.stringify({status: "ok", service: "PlanFam API", key: GEMINI_API_KEY ? "set" : "missing"}));
     return;
   }
 
